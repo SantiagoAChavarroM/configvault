@@ -9,11 +9,19 @@
 
 ConfigVault backs up the running configuration of network devices over SSH, keeps every
 version in a Git repository and detects changes that were not approved. It works from the
-command line and through a REST API built with FastAPI.
+command line, a web dashboard and a REST API built with FastAPI.
 
 The project includes a lab of three FRRouting routers in Docker running OSPF, so everything
 can be tried without real equipment. CI starts that lab on every push and runs the whole
 flow against it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <img alt="ConfigVault dashboard: device status, version history and the diff of an unapproved change" src="docs/images/dashboard-light.png">
+</picture>
+
+The screenshot comes from the lab: r1 had a planned change that was approved, and r2 was
+changed over SSH without approval. The dashboard shows r2 in red and the exact lines that changed.
 
 ## Why
 
@@ -46,10 +54,11 @@ configuration with the last version someone approved.
 - Any device type Netmiko supports (`cisco_ios`, `cisco_nxos`, `juniper_junos`, `arista_eos`...).
 - Git history with diffs between any two versions, and approvals that record who and why.
 - Drift report with exit codes for automation: `0` compliant, `1` drift or unreachable device.
+- Web dashboard: device status, version history, colored diffs, approvals and on-demand backups.
 - REST API with interactive documentation, and an optional token for the actions.
 - Credentials only from `.env` or environment variables, never from the inventory.
 - Docker image (non-root) and a Compose file that runs the API next to the lab.
-- 53 offline tests with pytest, ruff for style, and CI on Python 3.10 to 3.13, plus an
+- 55 offline tests with pytest, ruff for style, and CI on Python 3.10 to 3.13, plus an
   end-to-end test against the FRRouting lab.
 
 ## Quick start with the lab
@@ -170,11 +179,18 @@ Each device needs a `name` (also used as its file name in the vault) and a `host
 username and password come from `CONFIGVAULT_USERNAME` and `CONFIGVAULT_PASSWORD`, set in the
 environment or in `.env`.
 
-## REST API
+## Dashboard and REST API
 
 ```bash
-configvault-api            # http://127.0.0.1:8000, interactive docs at /docs
+configvault-api            # dashboard on http://127.0.0.1:8000, API docs at /docs
 ```
+
+The dashboard shows how many devices run their approved configuration, a table with the
+status, approved and current version of each device, and, for the selected device, its
+history and the diff against the approved version. From there a change can be approved
+(with a name and a reason) and a new backup can be started. The page refreshes every 30
+seconds, follows the system light or dark theme and is available in English or Spanish
+(`--lang es`, `CONFIGVAULT_LANG=es` or `?lang=es`). It uses no external scripts or fonts.
 
 ![ConfigVault API documentation](docs/images/api-docs.png)
 
@@ -188,9 +204,11 @@ configvault-api            # http://127.0.0.1:8000, interactive docs at /docs
 | `POST /api/devices/{name}/approve` | Approve a version (`{"rev": "HEAD", "by": "...", "note": "..."}`). |
 | `GET /api/drift` | Drift report from the vault. |
 | `POST /api/drift` | Back up every device, then report drift. |
+| `GET /api/config` | Language, version and whether actions need a token (used by the dashboard). |
 
 The server listens on `127.0.0.1` by default. If `CONFIGVAULT_API_TOKEN` is set, the `POST`
-endpoints require `Authorization: Bearer <token>`; read endpoints stay open.
+endpoints require `Authorization: Bearer <token>`; read endpoints stay open. The dashboard
+then shows a field to enter the token, which is kept only in that browser tab.
 
 ## Docker
 
@@ -201,7 +219,7 @@ network.
 
 ```bash
 docker compose -f lab/docker-compose.yml up -d --build   # routers
-docker compose up -d --build                             # API on http://127.0.0.1:8080
+docker compose up -d --build                             # dashboard and API on http://127.0.0.1:8080
 docker compose run --rm api configvault drift            # the same image runs the CLI
 ```
 
@@ -239,7 +257,8 @@ configvault/
 │   │   ├── store.py        #   one file per device, history and diffs
 │   │   └── drift.py        #   approvals and drift detection
 │   └── api/
-│       └── app.py          #   FastAPI application
+│       ├── app.py          #   FastAPI application and REST API
+│       └── static/         #   dashboard page
 ├── lab/                    # FRRouting lab: three routers, OSPF, SSH, end-to-end test
 ├── tests/                  # one test file per module, no devices needed
 ├── docs/images/            # screenshots
