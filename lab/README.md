@@ -60,3 +60,5 @@ docker compose down
 | `daemons`, `vtysh.conf` | FRR settings: `ospfd` enabled, integrated configuration |
 | `routers/r*/frr.conf` | Starting configuration of each router |
 | `docker-compose.yml` | Routers, links and management network |
+| `inventory.docker.yaml` | Routers on their management addresses, for the API container |
+| `e2e.sh` | End-to-end test of ConfigVault against this lab (also run in CI) |
