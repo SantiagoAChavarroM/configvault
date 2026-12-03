@@ -33,6 +33,7 @@ def make_client(tmp_path, fetcher, monkeypatch):
     (tmp_path / "inventory.yaml").write_text(INVENTORY)
     (tmp_path / ".env").write_text("CONFIGVAULT_USERNAME=netops\nCONFIGVAULT_PASSWORD=x\n")
     monkeypatch.delenv(TOKEN_VAR, raising=False)
+    monkeypatch.delenv("CONFIGVAULT_LANG", raising=False)
 
     def make(token=None):
         if token:
@@ -110,3 +111,20 @@ def test_health_and_docs(make_client):
     client = make_client()
     assert client.get("/api/health").json()["status"] == "ok"
     assert client.get("/docs").status_code == 200
+
+
+def test_dashboard_page_is_served(make_client):
+    page = make_client().get("/")
+    assert page.status_code == 200
+    assert "<title>ConfigVault</title>" in page.text
+    assert "/api/drift" in page.text  # the page reads the same API
+
+
+def test_config_reports_language_and_token(make_client, monkeypatch):
+    assert make_client().get("/api/config").json()["token_required"] is False
+    assert make_client(token="s3cret").get("/api/config").json()["token_required"] is True
+
+    monkeypatch.setenv("CONFIGVAULT_LANG", "es")
+    assert make_client().get("/api/config").json()["lang"] == "es"
+    monkeypatch.setenv("CONFIGVAULT_LANG", "fr")  # unsupported: falls back to English
+    assert make_client().get("/api/config").json()["lang"] == "en"

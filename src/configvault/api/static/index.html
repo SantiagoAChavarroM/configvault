@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ConfigVault</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23257de0'/><rect x='8' y='14' width='16' height='11' rx='2' fill='white'/><path d='M11 14v-3a5 5 0 0 1 10 0v3' fill='none' stroke='white' stroke-width='2.6'/></svg>">
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9;
+    --surface: #ffffff;
+    --ink: #191919;
+    --ink-2: #666666;
+    --grid: #e7e7e7;
+    --ring: rgba(11, 11, 11, 0.10);
+    --hover: rgba(11, 11, 11, 0.04);
+    --good: #0aac23;
+    --warning: #fbb315;
+    --critical: #dc3c3d;
+    --neutral: #9c9c9c;
+    --accent: #257de0;
+    --add-bg: #e6f6e9;
+    --del-bg: #fbe9e9;
+    --code: #f3f3f3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b;
+      --surface: #191919;
+      --ink: #efefef;
+      --ink-2: #9c9c9c;
+      --grid: #303030;
+      --ring: rgba(255, 255, 255, 0.10);
+      --hover: rgba(255, 255, 255, 0.05);
+      --neutral: #6f6f6f;
+      --accent: #338ced;
+      --add-bg: #12301a;
+      --del-bg: #3a1717;
+      --code: #121212;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 24px 20px 40px; }
+  code, pre, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+
+  /* header */
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .logo { width: 34px; height: 34px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+  .subtitle { color: var(--ink-2); font-size: 13px; }
+  .actions { margin-left: auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .last { color: var(--ink-2); font-size: 13px; }
+
+  button.primary, button.secondary {
+    font: inherit; font-size: 13px; font-weight: 600; border-radius: 8px; padding: 7px 14px; cursor: pointer;
+  }
+  button.primary { background: var(--ink); color: var(--surface); border: 1px solid var(--ink); }
+  button.secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--ring); }
+  button.primary:hover { opacity: .88; }
+  button.secondary:hover { background: var(--hover); }
+  button:disabled { opacity: .55; cursor: progress; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .banner { border-radius: 10px; padding: 10px 14px; margin-top: 16px; display: none; border: 1px solid var(--ring); background: var(--surface); }
+  .banner.show { display: block; }
+  .banner.error { background: color-mix(in srgb, var(--critical) 12%, var(--surface)); border-color: color-mix(in srgb, var(--critical) 40%, transparent); }
+
+  main { margin-top: 20px; transition: opacity .2s; }
+  main.loading { opacity: .6; }
+
+  /* counters */
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 760px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 16px 18px; }
+  .kpi .label { color: var(--ink-2); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .kpi .value { font-size: 32px; font-weight: 650; letter-spacing: -0.02em; margin-top: 2px; }
+  .kpi .note { color: var(--ink-2); font-size: 12px; }
+
+  .stack { display: grid; gap: 12px; margin-top: 12px; }
+  h2 { font-size: 15px; margin: 0; }
+  .card-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+  .card-head .hint { color: var(--ink-2); font-size: 12px; }
+
+  /* status badge: icon + label, never color alone */
+  .status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
+  .status svg { flex: none; }
+
+  /* device table */
+  .table-scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; color: var(--ink-2); font-weight: 500; font-size: 12px; padding: 0 12px 8px 0; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--grid); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover td { background: var(--hover); }
+  tbody tr.selected td { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+  tbody td:first-child { padding-left: 8px; border-radius: 8px 0 0 8px; }
+  .name-btn { all: unset; font-weight: 600; cursor: pointer; }
+  .name-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  .host { color: var(--ink-2); font-size: 12px; }
+  .sha { font-size: 12.5px; background: var(--code); padding: 1px 6px; border-radius: 4px; }
+  .muted { color: var(--ink-2); }
+  .delta { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+  .delta .add { color: var(--good); }
+  .delta .del { color: var(--critical); }
+
+  /* device detail */
+  .detail { display: grid; grid-template-columns: minmax(0, 280px) minmax(0, 1fr); gap: 18px; }
+  @media (max-width: 860px) { .detail { grid-template-columns: minmax(0, 1fr); } }
+  .versions { list-style: none; margin: 0; padding: 0; max-height: 460px; overflow-y: auto; }
+  .versions button {
+    all: unset; box-sizing: border-box; display: block; width: 100%; padding: 9px 10px; border-radius: 8px; cursor: pointer;
+  }
+  .versions button:hover { background: var(--hover); }
+  .versions button[aria-current="true"] { background: color-mix(in srgb, var(--accent) 11%, transparent); }
+  .versions button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .v-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .v-date { color: var(--ink-2); font-size: 12px; margin-top: 2px; }
+  .v-subject { font-size: 12.5px; margin-top: 2px; }
+  .tag { font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 999px; border: 1px solid var(--ring); white-space: nowrap; }
+  .tag.approved { border-color: color-mix(in srgb, var(--good) 55%, transparent); }
+  .tag.current { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+
+  .diff-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .diff-head .title { font-weight: 600; }
+  .diff {
+    margin: 0; background: var(--code); border: 1px solid var(--ring); border-radius: 10px; padding: 8px 0;
+    font-size: 12.5px; line-height: 1.55; overflow-x: auto; max-height: 460px;
+  }
+  .diff div { padding: 0 14px; white-space: pre; }
+  .diff .add { background: var(--add-bg); }
+  .diff .del { background: var(--del-bg); }
+  .diff .hunk { color: var(--ink-2); padding-top: 6px; }
+  .diff .file { color: var(--ink-2); font-weight: 600; }
+
+  .approve { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .approve input {
+    font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--ring);
+    background: var(--surface); color: var(--ink); min-width: 0;
+  }
+  .approve input.by { width: 140px; }
+  .approve input.note { flex: 1 1 220px; }
+  .explain { color: var(--ink-2); font-size: 12.5px; margin: 0 0 10px; }
+
+  .empty { color: var(--ink-2); padding: 18px 0; text-align: center; }
+  .empty code { background: var(--hover); padding: 1px 6px; border-radius: 4px; }
+  footer { margin-top: 20px; color: var(--ink-2); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  footer a { color: inherit; }
+  .token { display: none; gap: 6px; align-items: center; }
+  .token.show { display: inline-flex; }
+  .token input { font: inherit; font-size: 12px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--ring); background: var(--surface); color: var(--ink); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 32 32"><rect x="6" y="14" width="20" height="14" rx="3" fill="#fff"/><path d="M10 14v-4a6 6 0 0 1 12 0v4" fill="none" stroke="#fff" stroke-width="3"/></svg>
+    </div>
+    <div>
+      <h1>ConfigVault</h1>
+      <div class="subtitle" data-t="subtitle"></div>
+    </div>
+    <div class="actions">
+      <span class="last" id="last" aria-live="polite"></span>
+      <button class="primary" type="button" id="backup" data-t="backupNow"></button>
+    </div>
+  </header>
+
+  <div class="banner" id="banner" role="status"></div>
+
+  <main id="main">
+    <section class="kpis" id="kpis"></section>
+
+    <div class="stack">
+      <section class="card">
+        <div class="card-head"><h2 data-t="devicesTitle"></h2><span class="hint" data-t="devicesHint"></span></div>
+        <div class="table-scroll" id="devices"></div>
+      </section>
+
+      <section class="card" id="detail-card">
+        <div class="card-head"><h2 id="detail-title"></h2><span class="hint" id="detail-hint"></span></div>
+        <div id="detail"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <span id="version"></span>
+    <a href="/docs" data-t="api"></a>
+    <label class="token" id="token-box"><span data-t="token"></span><input type="password" id="token" autocomplete="off" size="16"></label>
+  </footer>
+</div>
+
+<script>
+"use strict";
+
+// ------------------------------------------------------------------ texts
+
+const TEXT = {
+  en: {
+    subtitle: "Configuration backups and change control",
+    backupNow: "Back up now", backingUp: "Backing up...",
+    status: { compliant: "Approved", drift: "Unapproved change", "not approved": "Pending review", "no backup": "No backup" },
+    kpiTotal: "Devices", kpiTotalNote: "in the inventory",
+    kpiNote: {
+      compliant: "running the approved configuration",
+      drift: "changed without approval",
+      pending: "no approved version or no backup yet",
+    },
+    kpiPending: "Pending",
+    devicesTitle: "Devices", devicesHint: "click a device to see its history and changes",
+    cols: ["Status", "Device", "Type", "Approved", "Current", "Last change", "Changes"],
+    noDevices: "No devices in the inventory. Copy <code>inventory.example.yaml</code> to <code>inventory.yaml</code>.",
+    history: "Versions", historyHint: "newest first",
+    approvedTag: "approved", currentTag: "current",
+    vsApproved: (a, c) => `Approved ${a} → current ${c}`,
+    vsPrevious: (o, n) => `Changes in ${n} (compared with ${o})`,
+    firstVersion: (n) => `First saved version ${n}`,
+    driftExplain: "This configuration changed after it was approved. Green lines were added and red lines were removed. Approve the change if it was planned, or restore the approved configuration on the device.",
+    pendingExplain: "Nobody approved a version of this device yet. Review the configuration and approve it to start detecting changes.",
+    compliantExplain: "The device runs exactly the approved configuration.",
+    noBackupExplain: "There is no backup of this device yet. Use \"Back up now\".",
+    showConfig: "Current configuration",
+    approveBy: "Your name", approveNote: "Reason or change ticket (optional)",
+    approveBtn: "Approve this version",
+    approved: (d, v) => `${d}: version ${v} approved.`,
+    backupDone: (r) => `Backup finished: ${r.changed.length} changed, ${r.added.length} new, ${r.unchanged.length} unchanged` +
+      (Object.keys(r.failed).length ? `, ${Object.keys(r.failed).length} unreachable (${Object.keys(r.failed).join(", ")}).` : "."),
+    lastChange: (rel) => `Last change saved ${rel}`, noBackups: "No backups yet",
+    ago: { s: "just now", m: (n) => `${n} min ago`, h: (n) => `${n} h ago`, d: (n) => `${n} d ago` },
+    api: "REST API (docs)", version: (v) => `ConfigVault ${v}`, token: "API token",
+    loadError: "Could not load data from the ConfigVault API. Is it still running?",
+    actionError: (msg) => `The action failed: ${msg}`,
+    needToken: "This server requires an API token for actions. Enter it at the bottom of the page.",
+  },
+  es: {
+    subtitle: "Respaldos de configuración y control de cambios",
+    backupNow: "Respaldar ahora", backingUp: "Respaldando...",
+    status: { compliant: "Aprobado", drift: "Cambio sin aprobar", "not approved": "Por revisar", "no backup": "Sin respaldo" },
+    kpiTotal: "Equipos", kpiTotalNote: "en el inventario",
+    kpiNote: {
+      compliant: "con la configuración aprobada",
+      drift: "cambiaron sin aprobación",
+      pending: "sin versión aprobada o sin respaldo",
+    },
+    kpiPending: "Pendientes",
+    devicesTitle: "Equipos", devicesHint: "haz clic en un equipo para ver su historial y sus cambios",
+    cols: ["Estado", "Equipo", "Tipo", "Aprobada", "Actual", "Último cambio", "Cambios"],
+    noDevices: "No hay equipos en el inventario. Copia <code>inventory.example.yaml</code> a <code>inventory.yaml</code>.",
+    history: "Versiones", historyHint: "las más recientes primero",
+    approvedTag: "aprobada", currentTag: "actual",
+    vsApproved: (a, c) => `Aprobada ${a} → actual ${c}`,
+    vsPrevious: (o, n) => `Cambios en ${n} (comparada con ${o})`,
+    firstVersion: (n) => `Primera versión guardada ${n}`,
+    driftExplain: "Esta configuración cambió después de ser aprobada. Las líneas verdes se agregaron y las rojas se quitaron. Aprueba el cambio si estaba planeado, o restaura en el equipo la configuración aprobada.",
+    pendingExplain: "Nadie ha aprobado todavía una versión de este equipo. Revisa la configuración y apruébala para empezar a detectar cambios.",
+    compliantExplain: "El equipo tiene exactamente la configuración aprobada.",
+    noBackupExplain: "Todavía no hay respaldo de este equipo. Usa \"Respaldar ahora\".",
+    showConfig: "Configuración actual",
+    approveBy: "Tu nombre", approveNote: "Motivo o ticket del cambio (opcional)",
+    approveBtn: "Aprobar esta versión",
+    approved: (d, v) => `${d}: versión ${v} aprobada.`,
+    backupDone: (r) => `Respaldo terminado: ${r.changed.length} con cambios, ${r.added.length} nuevos, ${r.unchanged.length} sin cambios` +
+      (Object.keys(r.failed).length ? `, ${Object.keys(r.failed).length} sin respuesta (${Object.keys(r.failed).join(", ")}).` : "."),
+    lastChange: (rel) => `Último cambio guardado ${rel}`, noBackups: "Aún no hay respaldos",
+    ago: { s: "hace un momento", m: (n) => `hace ${n} min`, h: (n) => `hace ${n} h`, d: (n) => `hace ${n} d` },
+    api: "API REST (documentación)", version: (v) => `ConfigVault ${v}`, token: "Token de la API",
+    loadError: "No se pudieron cargar los datos de la API de ConfigVault. ¿Sigue en ejecución?",
+    actionError: (msg) => `La acción falló: ${msg}`,
+    needToken: "Este servidor exige un token para las acciones. Escríbelo al final de la página.",
+  },
+};
+
+const STATUS_VAR = { compliant: "--good", drift: "--critical", "not approved": "--warning", "no backup": "--neutral" };
+const SVG_NS = "http://www.w3.org/2000/svg";
+const REFRESH_MS = 30000;
+
+// A ?lang=es link wins over the server default; ?device=r2 opens that device.
+const params = new URLSearchParams(location.search);
+let t = TEXT.en, lang = "en";
+let devices = [], drift = { devices: [] }, selected = params.get("device"), view = null;
+
+// ------------------------------------------------------------------ helpers
+
+const $ = (id) => document.getElementById(id);
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v; else node.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return node;
+}
+function svg(tag, attrs = {}) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  return node;
+}
+const sha = (v) => v ? el("span", { class: "sha mono" }, v) : el("span", { class: "muted" }, "-");
+const enc = encodeURIComponent;
+
+function relTime(iso) {
+  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  if (s < 60) return t.ago.s;
+  if (s < 3600) return t.ago.m(Math.round(s / 60));
+  if (s < 86400) return t.ago.h(Math.round(s / 3600));
+  return t.ago.d(Math.round(s / 86400));
+}
+function fmtDate(iso) {
+  return new Intl.DateTimeFormat(lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+}
+
+function statusIcon(status, size = 16) {
+  // A different shape per status, so the state never depends on color alone.
+  const s = svg("svg", { width: size, height: size, viewBox: "0 0 16 16", "aria-hidden": "true" });
+  const fill = `var(${STATUS_VAR[status] || "--neutral"})`;
+  if (status === "compliant") {
+    s.append(svg("circle", { cx: 8, cy: 8, r: 7, fill }));
+    s.append(svg("path", { d: "M4.8 8.2l2.1 2.1 4.3-4.5", fill: "none", stroke: "#fff", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+  } else if (status === "not approved") {
+    s.append(svg("path", { d: "M8 1.5l7 12.5H1z", fill, "stroke-linejoin": "round" }));
+    s.append(svg("path", { d: "M8 6v4", stroke: "#0b0b0b", "stroke-width": 1.8, "stroke-linecap": "round" }));
+    s.append(svg("circle", { cx: 8, cy: 12, r: 1, fill: "#0b0b0b" }));
+  } else if (status === "drift") {
+    s.append(svg("rect", { x: 1, y: 1, width: 14, height: 14, rx: 3.5, fill }));
+    s.append(svg("path", { d: "M5.3 5.3l5.4 5.4M10.7 5.3l-5.4 5.4", stroke: "#fff", "stroke-width": 1.8, "stroke-linecap": "round" }));
+  } else {
+    s.append(svg("circle", { cx: 8, cy: 8, r: 6.2, fill: "none", stroke: fill, "stroke-width": 1.6, "stroke-dasharray": "2.4 2" }));
+  }
+  return s;
+}
+const statusBadge = (status) => el("span", { class: "status" }, statusIcon(status), t.status[status] || status);
+
+function banner(text, isError = false) {
+  const b = $("banner");
+  b.textContent = text;
+  b.className = `banner show${isError ? " error" : ""}`;
+}
+
+// ------------------------------------------------------------------ API
+
+async function api(path, options = {}) {
+  const headers = { "Content-Type": "application/json" };
+  const token = $("token").value.trim();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(path, { ...options, headers });
+  if (res.status === 401) throw new Error(t.needToken);
+  if (!res.ok) {
+    let detail = `${res.status}`;
+    try { detail = (await res.json()).detail || detail; } catch (_) { /* not JSON */ }
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+// ------------------------------------------------------------------ counters
+
+function renderKpis() {
+  const count = (s) => devices.filter((d) => d.status === s).length;
+  const pending = count("not approved") + count("no backup");
+  const tiles = [
+    { label: t.kpiTotal, value: devices.length, note: t.kpiTotalNote },
+    { label: t.status.compliant, icon: "compliant", value: count("compliant"), note: t.kpiNote.compliant },
+    { label: t.status.drift, icon: "drift", value: count("drift"), note: t.kpiNote.drift },
+    { label: t.kpiPending, icon: "not approved", value: pending, note: t.kpiNote.pending },
+  ];
+  $("kpis").replaceChildren(...tiles.map((k) => el("div", { class: "card kpi" },
+    el("div", { class: "label" }, k.icon ? statusIcon(k.icon, 14) : null, k.label),
+    el("div", { class: "value" }, k.value),
+    el("div", { class: "note" }, k.note))));
+}
+
+// ------------------------------------------------------------------ device table
+
+function renderDevices() {
+  const box = $("devices");
+  if (!devices.length) { box.innerHTML = `<div class="empty">${t.noDevices}</div>`; return; }
+  const driftOf = Object.fromEntries(drift.devices.map((d) => [d.device, d]));
+
+  const rows = devices.map((d) => {
+    const r = driftOf[d.name] || {};
+    const changes = d.status === "drift"
+      ? el("span", { class: "delta" },
+        el("span", { class: r.added ? "add" : "muted" }, `+${r.added}`), " ",
+        el("span", { class: r.removed ? "del" : "muted" }, `−${r.removed}`))
+      : el("span", { class: "muted" }, "-");
+    const tr = el("tr", { class: d.name === selected ? "selected" : "" },
+      el("td", {}, statusBadge(d.status)),
+      el("td", {}, el("button", { class: "name-btn", type: "button" }, d.name), el("div", { class: "host" }, `${d.host}:${d.port}`)),
+      el("td", { class: "muted" }, d.device_type),
+      el("td", {}, sha(d.approved)),
+      el("td", {}, sha(d.last_backup && d.last_backup.version)),
+      el("td", { class: "muted" }, d.last_backup ? relTime(d.last_backup.date) : "-"),
+      el("td", {}, changes));
+    tr.addEventListener("click", () => select(d.name));
+    return tr;
+  });
+  box.replaceChildren(el("table", {},
+    el("thead", {}, el("tr", {}, ...t.cols.map((c) => el("th", {}, c)))),
+    el("tbody", {}, ...rows)));
+}
+
+function renderLast() {
+  const dates = devices.filter((d) => d.last_backup).map((d) => d.last_backup.date).sort();
+  $("last").textContent = dates.length ? t.lastChange(relTime(dates[dates.length - 1])) : t.noBackups;
+}
+
+// ------------------------------------------------------------------ device detail
+
+function diffView(text) {
+  // One line per row; the +/- sign stays visible, so color is not the only cue.
+  const pre = el("pre", { class: "diff mono" });
+  for (const line of text.replace(/\n$/, "").split("\n")) {
+    let cls = "";
+    if (line.startsWith("+++") || line.startsWith("---")) cls = "file";
+    else if (line.startsWith("@@")) cls = "hunk";
+    else if (line.startsWith("+")) cls = "add";
+    else if (line.startsWith("-")) cls = "del";
+    pre.append(el("div", { class: cls }, line || " "));
+  }
+  return pre;
+}
+
+function approveForm(device, rev) {
+  const by = el("input", { class: "by", placeholder: t.approveBy, "aria-label": t.approveBy });
+  by.value = localStorage.getItem("configvault-by") || "";
+  const note = el("input", { class: "note", placeholder: t.approveNote, "aria-label": t.approveNote });
+  const btn = el("button", { class: "primary", type: "button" }, t.approveBtn);
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    localStorage.setItem("configvault-by", by.value.trim());
+    try {
+      const a = await api(`/api/devices/${enc(device)}/approve`, {
+        method: "POST", body: JSON.stringify({ rev, by: by.value.trim() || "dashboard", note: note.value }),
+      });
+      banner(t.approved(a.device, a.sha.slice(0, 7)));
+      view = null;
+      await load();
+    } catch (err) {
+      banner(t.actionError(err.message), true);
+      btn.disabled = false;
+    }
+  });
+  return el("div", { class: "approve" }, by, note, btn);
+}
+
+async function renderDetail() {
+  const card = $("detail-card");
+  const device = devices.find((d) => d.name === selected);
+  if (!device) { card.hidden = true; return; }
+  card.hidden = false;
+  $("detail-title").replaceChildren(device.name, " ", statusBadge(device.status));
+  $("detail-hint").textContent = `${device.host}:${device.port}`;
+
+  if (device.status === "no backup") {
+    $("detail").replaceChildren(el("p", { class: "explain" }, t.noBackupExplain));
+    return;
+  }
+
+  const history = await api(`/api/devices/${enc(device.name)}/history`);
+  const latest = history[0].short;
+
+  // Left: list of versions. Right: what changed.
+  const list = el("ul", { class: "versions" });
+  for (const [i, v] of history.entries()) {
+    const tags = [];
+    if (v.short === device.approved) tags.push(el("span", { class: "tag approved" }, t.approvedTag));
+    if (i === 0) tags.push(el("span", { class: "tag current" }, t.currentTag));
+    const active = view ? view.sha === v.short : i === 0;
+    const btn = el("button", { type: "button", "aria-current": String(active) },
+      el("div", { class: "v-top" }, sha(v.short), ...tags),
+      el("div", { class: "v-date" }, fmtDate(v.date)),
+      el("div", { class: "v-subject" }, v.subject));
+    btn.addEventListener("click", () => { view = { sha: v.short, previous: history[i + 1] && history[i + 1].short }; renderDetail(); });
+    list.append(el("li", {}, btn));
+  }
+
+  const right = el("div", {});
+  if (view && !(view.sha === latest && device.status === "drift")) {
+    // A version picked from the list: compare it with the one before it.
+    if (view.previous) {
+      const d = await api(`/api/devices/${enc(device.name)}/diff?old=${enc(view.previous)}&new=${enc(view.sha)}`);
+      right.append(el("div", { class: "diff-head" }, el("span", { class: "title" }, t.vsPrevious(view.previous, view.sha))), diffView(d.diff));
+    } else {
+      const c = await api(`/api/devices/${enc(device.name)}/config?rev=${enc(view.sha)}`);
+      right.append(el("div", { class: "diff-head" }, el("span", { class: "title" }, t.firstVersion(view.sha))), diffView(c.config.replace(/^/gm, " ")));
+    }
+    if (view.sha !== device.approved) right.append(approveForm(device.name, view.sha));
+  } else if (device.status === "drift") {
+    const r = drift.devices.find((d) => d.device === device.name);
+    right.append(
+      el("p", { class: "explain" }, t.driftExplain),
+      el("div", { class: "diff-head" }, el("span", { class: "title" }, t.vsApproved(r.approved, r.current))),
+      diffView(r.diff),
+      approveForm(device.name, latest));
+  } else {
+    const c = await api(`/api/devices/${enc(device.name)}/config`);
+    right.append(
+      el("p", { class: "explain" }, device.status === "compliant" ? t.compliantExplain : t.pendingExplain),
+      el("div", { class: "diff-head" }, el("span", { class: "title" }, t.showConfig), sha(latest)),
+      diffView(c.config.replace(/^/gm, " ")));
+    if (device.status !== "compliant") right.append(approveForm(device.name, latest));
+  }
+
+  $("detail").replaceChildren(el("div", { class: "detail" },
+    el("div", {}, el("div", { class: "card-head" }, el("h2", {}, t.history), el("span", { class: "hint" }, t.historyHint)), list),
+    right));
+}
+
+function select(name) {
+  selected = name; view = null;
+  const url = new URL(location.href); url.searchParams.set("device", name); history.replaceState(null, "", url);
+  renderDevices();
+  renderDetail().catch((err) => banner(t.actionError(err.message), true));
+}
+
+// ------------------------------------------------------------------ loading and actions
+
+async function load() {
+  $("main").classList.add("loading");
+  try {
+    [devices, drift] = await Promise.all([api("/api/devices"), api("/api/drift")]);
+    // Open the first device that needs attention, or the first one.
+    if (!devices.some((d) => d.name === selected)) {
+      const attention = devices.find((d) => d.status === "drift") || devices.find((d) => d.status !== "compliant");
+      selected = (attention || devices[0] || {}).name || null;
+    }
+    renderKpis(); renderLast(); renderDevices();
+    await renderDetail();
+    if ($("banner").classList.contains("error")) $("banner").className = "banner";
+  } catch (err) {
+    console.error(err);
+    banner(t.loadError, true);
+  } finally {
+    $("main").classList.remove("loading");
+  }
+}
+
+async function backupNow() {
+  const btn = $("backup");
+  btn.disabled = true; btn.textContent = t.backingUp;
+  try {
+    const report = await api("/api/backup", { method: "POST" });
+    banner(t.backupDone(report));
+    view = null;
+    await load();
+  } catch (err) {
+    banner(t.actionError(err.message), true);
+  } finally {
+    btn.disabled = false; btn.textContent = t.backupNow;
+  }
+}
+
+async function start() {
+  let config = { lang: "en", version: "", token_required: false };
+  try { config = await api("/api/config"); } catch (err) { console.error(err); }
+  lang = TEXT[params.get("lang")] ? params.get("lang") : (TEXT[config.lang] ? config.lang : "en");
+  t = TEXT[lang];
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach((n) => { n.textContent = t[n.dataset.t]; });
+  $("version").textContent = t.version(config.version);
+  // The token only lives in this tab: it is not saved anywhere.
+  $("token-box").classList.toggle("show", config.token_required);
+  $("backup").addEventListener("click", backupNow);
+  await load();
+  setInterval(() => { if (!document.querySelector(".approve input:focus")) load(); }, REFRESH_MS);
+}
+start();
+</script>
+</body>
+</html>

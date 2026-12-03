@@ -1,4 +1,4 @@
-"""REST API: list devices, run backups, compare versions and report drift.
+"""REST API and web dashboard: list devices, run backups, compare versions and report drift.
 
 Read endpoints (GET) only look at the vault. Endpoints that connect to devices
 or record approvals (POST) can be protected with a token: set
@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from .. import __version__
@@ -28,6 +29,9 @@ from ..models import Device
 from ..vault import GitError, Vault, VaultError, approve, check_drift, get_approval
 
 TOKEN_VAR = "CONFIGVAULT_API_TOKEN"
+LANG_VAR = "CONFIGVAULT_LANG"
+LANGUAGES = ("en", "es")
+STATIC_DIR = Path(__file__).parent / "static"
 
 
 class ApproveRequest(BaseModel):
@@ -45,6 +49,7 @@ def create_app(
     env_file: str | Path = ".env",
     timeout: float = 15.0,
     fetcher=fetch_all,  # tests replace the SSH collector with a fake
+    lang: str | None = None,
 ) -> FastAPI:
     app = FastAPI(
         title="ConfigVault",
@@ -54,7 +59,12 @@ def create_app(
     vault = Vault(vault_path)
     # Two backups at the same time would race on the same Git working tree.
     write_lock = threading.Lock()
-    token = os.environ.get(TOKEN_VAR) or load_env_file(env_file).get(TOKEN_VAR, "")
+    env = load_env_file(env_file)
+    token = os.environ.get(TOKEN_VAR) or env.get(TOKEN_VAR, "")
+    # Dashboard language: argument, then environment, then .env, then English.
+    lang = lang or os.environ.get(LANG_VAR) or env.get(LANG_VAR) or "en"
+    if lang not in LANGUAGES:
+        lang = "en"
 
     # ------------------------------------------------------------ helpers
 
@@ -87,11 +97,22 @@ def create_app(
             report = vault.save(results)
         return asdict(report)
 
+    # ------------------------------------------------------------ page
+
+    @app.get("/", include_in_schema=False)
+    def dashboard() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-store"})
+
     # ------------------------------------------------------------ routes
 
     @app.get("/api/health", tags=["service"])
     def health():
         return {"status": "ok", "version": __version__}
+
+    @app.get("/api/config", tags=["service"])
+    def config_info():
+        """Settings the dashboard needs: language, version and whether actions need a token."""
+        return {"lang": lang, "version": __version__, "token_required": bool(token)}
 
     @app.get("/api/devices", tags=["devices"])
     def list_devices():
@@ -197,8 +218,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--env-file", default=".env")
     parser.add_argument("--host", default="127.0.0.1", help="address to listen on (default: 127.0.0.1, local only)")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--lang", choices=LANGUAGES, help=f"dashboard language (default: {LANG_VAR} or en)")
     args = parser.parse_args(argv)
-    uvicorn.run(create_app(args.inventory, args.vault, args.env_file), host=args.host, port=args.port)
+    app = create_app(args.inventory, args.vault, args.env_file, lang=args.lang)
+    uvicorn.run(app, host=args.host, port=args.port)
 
 
 if __name__ == "__main__":

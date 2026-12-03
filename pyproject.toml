@@ -23,6 +23,9 @@ configvault-api = "configvault.api.app:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+configvault = ["api/static/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # Raised inside FastAPI's TestClient, not by ConfigVault.
