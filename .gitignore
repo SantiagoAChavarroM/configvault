@@ -7,6 +7,6 @@ __pycache__/
 build/
 dist/
 .env
-vault/
+/vault/
 .DS_Store
-inventory.yaml
+/inventory.yaml

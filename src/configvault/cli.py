@@ -15,6 +15,7 @@ from .collector import fetch_all
 from .credentials import CredentialsError, load_credentials
 from .inventory import InventoryError, load_inventory
 from .models import Device
+from .vault import GitError, Vault, VaultError
 
 # ---------------------------------------------------------------- arguments
 
@@ -38,6 +39,23 @@ def build_parser() -> argparse.ArgumentParser:
         "fetch", parents=[common], help="read the running configuration and print it or save it to a folder"
     )
     fetch.add_argument("-o", "--output", metavar="DIR", help="save one <device>.cfg file per device here")
+
+    # Commands that read or write the vault.
+    store = argparse.ArgumentParser(add_help=False)
+    store.add_argument("--vault", default="vault", metavar="DIR", help="vault repository (default: vault)")
+
+    commands.add_parser(
+        "backup", parents=[common, store], help="read every device and commit the configurations that changed"
+    )
+    history = commands.add_parser("history", parents=[store], help="list the saved versions of a device")
+    history.add_argument("name", help="device name")
+    diff = commands.add_parser("diff", parents=[store], help="compare two versions (default: the last change)")
+    diff.add_argument("name", help="device name")
+    diff.add_argument("old", nargs="?", help="older version (default: the previous one)")
+    diff.add_argument("new", nargs="?", help="newer version (default: the latest)")
+    show = commands.add_parser("show", parents=[store], help="print a saved configuration")
+    show.add_argument("name", help="device name")
+    show.add_argument("rev", nargs="?", default="HEAD", help="version (default: the latest)")
     return parser
 
 
@@ -71,12 +89,46 @@ def cmd_fetch(args: argparse.Namespace, devices: tuple[Device, ...]) -> int:
     return 0 if all(r.ok for r in results) else 1
 
 
+def cmd_backup(args: argparse.Namespace, devices: tuple[Device, ...]) -> int:
+    results = fetch_all(devices, load_credentials(args.env_file), args.timeout)
+    report = Vault(args.vault).save(results)
+
+    for r in results:
+        status = report.status_of(r.device)
+        detail = f" - {r.error}" if status == "failed" else ""
+        print(f"{r.device:<16} {status}{detail}")
+    if report.commit:
+        print(f"Saved as commit {report.commit[:7]} in {args.vault}")
+    else:
+        print("No configuration changed: nothing to commit.")
+    return 0 if not report.failed else 1
+
+
+def cmd_history(args: argparse.Namespace) -> int:
+    for v in Vault(args.vault).history(args.name):
+        print(f"{v.short}  {v.date}  {v.subject}")
+    return 0
+
+
+def cmd_diff(args: argparse.Namespace) -> int:
+    diff = Vault(args.vault).diff(args.name, args.old, args.new)
+    print(diff if diff else "No differences.", end="" if diff else "\n")
+    return 0
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    print(Vault(args.vault).config_at(args.name, args.rev), end="")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        devices = _select(load_inventory(args.inventory), args.device)
-        return cmd_fetch(args, devices)
-    except (InventoryError, CredentialsError) as exc:
+        if args.command in ("fetch", "backup"):
+            devices = _select(load_inventory(args.inventory), args.device)
+            return cmd_fetch(args, devices) if args.command == "fetch" else cmd_backup(args, devices)
+        return {"history": cmd_history, "diff": cmd_diff, "show": cmd_show}[args.command](args)
+    except (InventoryError, CredentialsError, VaultError, GitError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

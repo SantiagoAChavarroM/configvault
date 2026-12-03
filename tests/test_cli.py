@@ -43,3 +43,30 @@ def test_unknown_device_and_missing_inventory(setup, capsys):
     assert cli.main(["fetch", "-d", "r9"]) == 2
     assert cli.main(["fetch", "-i", "nope.yaml"]) == 2
     assert "Not in the inventory: r9" in capsys.readouterr().err
+
+
+def test_backup_history_diff_and_show(setup, monkeypatch, capsys):
+    configs = iter(["hostname r1\nend\n", "hostname r1-new\nend\n"])
+
+    def fetch_one_device(devices, credentials, timeout):
+        return [FetchResult(device="r1", ok=True, config=next(configs))]
+
+    monkeypatch.setattr(cli, "fetch_all", fetch_one_device)
+    assert cli.main(["backup", "-d", "r1"]) == 0
+    assert cli.main(["backup", "-d", "r1"]) == 0
+    out = capsys.readouterr().out
+    assert "r1               added" in out and "r1               changed" in out
+
+    assert cli.main(["history", "r1"]) == 0
+    assert capsys.readouterr().out.count("Backup - ") == 2
+
+    assert cli.main(["diff", "r1"]) == 0
+    assert "+hostname r1-new" in capsys.readouterr().out
+
+    assert cli.main(["show", "r1", "HEAD~1"]) == 0
+    assert capsys.readouterr().out == "hostname r1\nend\n"
+
+
+def test_vault_errors_exit_with_2(setup, capsys):
+    assert cli.main(["history", "r1"]) == 2
+    assert "no backups of 'r1'" in capsys.readouterr().err
