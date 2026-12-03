@@ -1,0 +1,69 @@
+# ConfigVault lab: three FRRouting routers in a triangle running OSPF (area 0).
+#
+#        r1 (1.1.1.1)
+#       /            \
+#  10.0.12.0/24   10.0.13.0/24
+#     /                \
+#  r2 (2.2.2.2) ---- r3 (3.3.3.3)
+#        10.0.23.0/24
+#
+# Each router is reachable over SSH from this computer only:
+#   r1 127.0.0.1:2201   r2 127.0.0.1:2202   r3 127.0.0.1:2203
+#
+#   docker compose up -d --build    start the lab
+#   docker compose down             stop it (configurations go back to routers/*/frr.conf)
+
+name: configvault-lab
+
+x-router: &router
+  build: .
+  image: configvault-lab-frr:latest
+  env_file: ../.env
+  # zebra needs these to install routes in the container's kernel.
+  cap_add: [NET_ADMIN, NET_RAW, SYS_ADMIN]
+  sysctls:
+    net.ipv4.ip_forward: 1
+
+services:
+  r1:
+    <<: *router
+    hostname: r1
+    volumes: ["./routers/r1/frr.conf:/lab/frr.conf:ro"]
+    ports: ["127.0.0.1:2201:22"]
+    networks:
+      mgmt: { ipv4_address: 172.30.0.11 }
+      link-r1-r2: { ipv4_address: 10.0.12.1 }
+      link-r1-r3: { ipv4_address: 10.0.13.1 }
+
+  r2:
+    <<: *router
+    hostname: r2
+    volumes: ["./routers/r2/frr.conf:/lab/frr.conf:ro"]
+    ports: ["127.0.0.1:2202:22"]
+    networks:
+      mgmt: { ipv4_address: 172.30.0.12 }
+      link-r1-r2: { ipv4_address: 10.0.12.2 }
+      link-r2-r3: { ipv4_address: 10.0.23.2 }
+
+  r3:
+    <<: *router
+    hostname: r3
+    volumes: ["./routers/r3/frr.conf:/lab/frr.conf:ro"]
+    ports: ["127.0.0.1:2203:22"]
+    networks:
+      mgmt: { ipv4_address: 172.30.0.13 }
+      link-r1-r3: { ipv4_address: 10.0.13.3 }
+      link-r2-r3: { ipv4_address: 10.0.23.3 }
+
+# Point-to-point links. They are not marked `internal`: Docker would then drop
+# packets sent outside the subnet, which includes OSPF hellos to 224.0.0.5.
+# Docker takes one address per network as gateway, so .254 is left for it.
+networks:
+  mgmt:
+    ipam: { config: [{ subnet: 172.30.0.0/24 }] }
+  link-r1-r2:
+    ipam: { config: [{ subnet: 10.0.12.0/24, gateway: 10.0.12.254 }] }
+  link-r1-r3:
+    ipam: { config: [{ subnet: 10.0.13.0/24, gateway: 10.0.13.254 }] }
+  link-r2-r3:
+    ipam: { config: [{ subnet: 10.0.23.0/24, gateway: 10.0.23.254 }] }
