@@ -1,0 +1,29 @@
+# ConfigVault API next to the FRRouting lab.
+#
+#   docker compose -f lab/docker-compose.yml up -d --build   # 1. routers
+#   docker compose up -d --build                             # 2. API on http://127.0.0.1:8080
+#
+# The API joins the lab's management network and reaches the routers on their
+# management addresses (lab/inventory.docker.yaml). For your own network, mount
+# your inventory instead and remove the `lab-mgmt` network.
+
+services:
+  api:
+    build: .
+    image: configvault:latest
+    env_file: .env  # SSH credentials and the optional API token
+    environment:
+      TZ: America/Bogota
+    volumes:
+      - ./lab/inventory.docker.yaml:/data/inventory.yaml:ro
+      - ./vault:/data/vault
+    ports:
+      - "127.0.0.1:8080:8000"  # local only
+    networks:
+      - lab-mgmt
+    restart: unless-stopped
+
+networks:
+  lab-mgmt:
+    name: configvault-lab_mgmt
+    external: true  # created by lab/docker-compose.yml
