@@ -9,3 +9,4 @@ dist/
 .env
 vault/
 .DS_Store
+inventory.yaml

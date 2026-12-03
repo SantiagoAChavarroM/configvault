@@ -1,0 +1,27 @@
+# ConfigVault inventory. Copy it to inventory.yaml and list your own devices.
+# These entries point to the FRRouting lab (see lab/README.md).
+#
+# Fields per device:
+#   name:         unique name, also used as the file name in the vault (required)
+#   host:         IP address or hostname (required)
+#   port:         SSH port (optional, default from `defaults`)
+#   device_type:  Netmiko driver, e.g. cisco_ios, cisco_nxos, juniper_junos, arista_eos (optional)
+#
+# Credentials are never stored here: they come from .env or environment variables.
+
+defaults:
+  device_type: cisco_ios  # FRR's vtysh behaves like Cisco IOS
+  port: 22
+
+devices:
+  - name: r1
+    host: 127.0.0.1
+    port: 2201
+
+  - name: r2
+    host: 127.0.0.1
+    port: 2202
+
+  - name: r3
+    host: 127.0.0.1
+    port: 2203
