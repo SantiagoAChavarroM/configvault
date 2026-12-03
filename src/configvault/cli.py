@@ -7,6 +7,7 @@ Exit codes: 0 everything worked, 1 at least one device failed,
 from __future__ import annotations
 
 import argparse
+import getpass
 import sys
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from .collector import fetch_all
 from .credentials import CredentialsError, load_credentials
 from .inventory import InventoryError, load_inventory
 from .models import Device
-from .vault import GitError, Vault, VaultError
+from .vault import DRIFT, GitError, Vault, VaultError, approve, check_drift
 
 # ---------------------------------------------------------------- arguments
 
@@ -56,6 +57,18 @@ def build_parser() -> argparse.ArgumentParser:
     show = commands.add_parser("show", parents=[store], help="print a saved configuration")
     show.add_argument("name", help="device name")
     show.add_argument("rev", nargs="?", default="HEAD", help="version (default: the latest)")
+
+    approve_cmd = commands.add_parser("approve", parents=[store], help="mark a version of a device as approved")
+    approve_cmd.add_argument("name", help="device name")
+    approve_cmd.add_argument("rev", nargs="?", default="HEAD", help="version to approve (default: the latest)")
+    approve_cmd.add_argument("--by", default=getpass.getuser(), help="who approves (default: current user)")
+    approve_cmd.add_argument("--note", default="", help="reason or change ticket")
+
+    drift = commands.add_parser(
+        "drift", parents=[common, store], help="back up every device and report changes that were not approved"
+    )
+    drift.add_argument("--offline", action="store_true", help="use the vault only, do not connect to devices")
+    drift.add_argument("--diff", action="store_true", help="also print what changed on each drifted device")
     return parser
 
 
@@ -121,13 +134,57 @@ def cmd_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_approve(args: argparse.Namespace) -> int:
+    a = approve(Vault(args.vault), args.name, args.rev, args.by, args.note)
+    print(f"{a.device}: version {a.short} approved by {a.by}")
+    return 0
+
+
+def cmd_drift(args: argparse.Namespace, devices: tuple[Device, ...]) -> int:
+    vault = Vault(args.vault)
+    failed: dict[str, str] = {}
+    if not args.offline:
+        # Read the devices first, so the check reflects what is running right now.
+        report = vault.save(fetch_all(devices, load_credentials(args.env_file), args.timeout))
+        failed = report.failed
+
+    results = []
+    print(f"{'DEVICE':<16} {'STATUS':<14} {'APPROVED':<9} {'CURRENT':<9} CHANGES")
+    for device in devices:
+        if device.name in failed:
+            print(f"{device.name:<16} {'unreachable':<14} {'-':<9} {'-':<9} {failed[device.name]}")
+            continue
+        try:
+            r = check_drift(vault, device.name)
+        except VaultError:
+            print(f"{device.name:<16} {'no backup':<14} {'-':<9} {'-':<9} run `configvault backup` first")
+            failed[device.name] = "no backup"
+            continue
+        results.append(r)
+        changes = f"+{r.added} -{r.removed}" if r.status == DRIFT else "-"
+        status = r.status.upper() if r.status == DRIFT else r.status
+        print(f"{r.device:<16} {status:<14} {r.approved or '-':<9} {r.current or '-':<9} {changes}")
+
+    drifted = [r for r in results if r.status == DRIFT]
+    if args.diff:
+        for r in drifted:
+            print(f"\n{r.diff}", end="")
+    if drifted:
+        print(f"\n{len(drifted)} device(s) changed without approval. Review with `configvault drift --diff`,")
+        print("then approve the change (`configvault approve <device>`) or restore the approved configuration.")
+    # Anything that is not compliant needs attention, so cron or CI can alert on it.
+    return 0 if all(r.status == "compliant" for r in results) and not failed else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        if args.command in ("fetch", "backup"):
+        if args.command in ("fetch", "backup", "drift"):
             devices = _select(load_inventory(args.inventory), args.device)
-            return cmd_fetch(args, devices) if args.command == "fetch" else cmd_backup(args, devices)
-        return {"history": cmd_history, "diff": cmd_diff, "show": cmd_show}[args.command](args)
+            handler = {"fetch": cmd_fetch, "backup": cmd_backup, "drift": cmd_drift}[args.command]
+            return handler(args, devices)
+        handlers = {"history": cmd_history, "diff": cmd_diff, "show": cmd_show, "approve": cmd_approve}
+        return handlers[args.command](args)
     except (InventoryError, CredentialsError, VaultError, GitError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

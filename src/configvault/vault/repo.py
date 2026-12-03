@@ -73,12 +73,12 @@ class GitRepo:
         self._git("commit", "-q", "-m", message)
         return self._git("rev-parse", "HEAD").stdout.strip()
 
-    def log(self, path: str) -> list[Commit]:
-        """Commits that touched `path`, newest first."""
+    def log(self, path: str, rev: str = "HEAD") -> list[Commit]:
+        """Commits up to `rev` that touched `path`, newest first."""
         if not self.exists or self._git("rev-parse", "--verify", "-q", "HEAD", check=False).returncode != 0:
             return []
         fmt = _SEP.join(["%H", "%h", "%aI", "%s"])
-        out = self._git("log", f"--format={fmt}", "--", path).stdout
+        out = self._git("log", f"--format={fmt}", self.resolve(rev), "--", path).stdout
         return [Commit(*line.split(_SEP, 3)) for line in out.splitlines() if line]
 
     def show(self, rev: str, path: str) -> str:
@@ -91,3 +91,20 @@ class GitRepo:
         if proc.returncode != 0:
             raise GitError(f"unknown revision: {rev}")
         return proc.stdout.strip()
+
+    # ------------------------------------------------------------ tags
+
+    def tag(self, name: str, rev: str, message: str) -> None:
+        """Create or move an annotated tag (it records who, when and why)."""
+        self._git("tag", "-a", "-f", "-m", message, name, self.resolve(rev))
+
+    def tag_info(self, name: str) -> tuple[str, str, str] | None:
+        """(commit sha, date, message) of an annotated tag, or None if it does not exist."""
+        if not self.exists:
+            return None
+        fmt = _SEP.join(["%(*objectname)", "%(taggerdate:iso-strict)", "%(contents)"])
+        out = self._git("for-each-ref", f"--format={fmt}", f"refs/tags/{name}").stdout
+        if not out.strip():
+            return None
+        sha, date, message = out.split(_SEP, 2)
+        return sha, date, message.strip()

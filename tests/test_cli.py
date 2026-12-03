@@ -70,3 +70,24 @@ def test_backup_history_diff_and_show(setup, monkeypatch, capsys):
 def test_vault_errors_exit_with_2(setup, capsys):
     assert cli.main(["history", "r1"]) == 2
     assert "no backups of 'r1'" in capsys.readouterr().err
+
+
+def test_approve_and_drift(setup, monkeypatch, capsys):
+    configs = iter(["hostname r1\nend\n", "hostname r1\nend\n", "hostname hacked\nend\n"])
+
+    def fetch_one_device(devices, credentials, timeout):
+        return [FetchResult(device="r1", ok=True, config=next(configs))]
+
+    monkeypatch.setattr(cli, "fetch_all", fetch_one_device)
+    cli.main(["backup", "-d", "r1"])
+    assert cli.main(["approve", "r1", "--by", "santiago"]) == 0
+    assert "approved by santiago" in capsys.readouterr().out
+
+    assert cli.main(["drift", "-d", "r1"]) == 0  # same configuration
+    assert "compliant" in capsys.readouterr().out
+
+    assert cli.main(["drift", "-d", "r1", "--diff"]) == 1  # changed without approval
+    out = capsys.readouterr().out
+    assert "DRIFT" in out and "+hostname hacked" in out
+
+    assert cli.main(["drift", "-d", "r1", "--offline"]) == 1  # vault only, no SSH

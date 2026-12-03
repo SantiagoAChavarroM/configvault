@@ -48,7 +48,7 @@ class Vault:
         self.path = Path(path)
         self.repo = GitRepo(self.path)
 
-    def _relpath(self, device: str) -> str:
+    def relpath(self, device: str) -> str:
         return f"{CONFIG_DIR}/{device}.cfg"
 
     # ------------------------------------------------------------ writing
@@ -62,7 +62,7 @@ class Vault:
             if not r.ok:
                 report.failed[r.device] = r.error or "unknown error"
                 continue
-            file = self.path / self._relpath(r.device)
+            file = self.path / self.relpath(r.device)
             previous = file.read_text(encoding="utf-8") if file.exists() else None
             if previous == r.config:
                 report.unchanged.append(r.device)
@@ -83,14 +83,14 @@ class Vault:
 
     def history(self, device: str) -> list[Commit]:
         """Versions of a device, newest first."""
-        versions = self.repo.log(self._relpath(device))
+        versions = self.repo.log(self.relpath(device))
         if not versions:
             raise VaultError(f"no backups of '{device}' in {self.path}")
         return versions
 
     def config_at(self, device: str, rev: str = "HEAD") -> str:
         try:
-            return self.repo.show(self.repo.resolve(rev), self._relpath(device))
+            return self.repo.show(self.repo.resolve(rev), self.relpath(device))
         except GitError as exc:
             raise VaultError(f"'{device}' has no version at {rev}: {exc}") from exc
 
